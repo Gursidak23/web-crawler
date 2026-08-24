@@ -52,7 +52,7 @@ async def ensure_topics(settings: Settings | None = None) -> None:
             except Exception as exc:  # noqa: BLE001 - already-exists is benign
                 log.debug("create_topic_skipped", topic=topic.name, error=repr(exc))
     finally:
-        await admin.stop()
+        await admin.close()
 
 
 class KafkaFrontier:

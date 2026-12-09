@@ -106,13 +106,28 @@ class Pipeline:
             result = await self.fetcher.fetch(item.url, headers=headers)
 
         self._record_outcome(host, result.status, result.error)
+        fetch_ms = round(result.elapsed * 1000, 1)
         if result.error is not None:
-            return ProcessResult(item=item, skipped="fetch_error")
+            return ProcessResult(
+                item=item,
+                skipped="fetch_error",
+                http_status=result.status or None,
+                fetch_ms=fetch_ms,
+                attempts=result.attempts,
+                error=result.error,
+            )
 
         if result.status == 304:
             # Unchanged since last crawl - nothing to store or expand.
             metrics.NOT_MODIFIED.inc()
-            return ProcessResult(item=item, fetched=True, skipped="not_modified")
+            return ProcessResult(
+                item=item,
+                fetched=True,
+                skipped="not_modified",
+                http_status=304,
+                fetch_ms=fetch_ms,
+                attempts=result.attempts,
+            )
 
         canonical = normalize_url(result.final_url) or item.url
         body = result.body
@@ -151,9 +166,7 @@ class Pipeline:
             record.storage_key = await self.object_store.put(
                 content_hash, body, result.content_type
             )
-            metrics.BODIES_STORED.labels(
-                backend=self.settings.storage.body_backend
-            ).inc()
+            metrics.BODIES_STORED.labels(backend=self.settings.storage.body_backend).inc()
 
         record.links = links
         await self.sink.save_page(record)
@@ -164,4 +177,7 @@ class Pipeline:
             duplicate=duplicate,
             links=links,
             record=record,
+            http_status=result.status,
+            fetch_ms=fetch_ms,
+            attempts=result.attempts,
         )

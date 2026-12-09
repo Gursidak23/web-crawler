@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>WebSpider — Live Spider Explorer</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230A0D12'/%3E%3Cg fill='none' stroke='%233CC8E8' stroke-width='1.6'%3E%3Cpath d='M16 4v24M4 16h24M7.5 7.5l17 17M24.5 7.5l-17 17'/%3E%3Ccircle cx='16' cy='16' r='5'/%3E%3Ccircle cx='16' cy='16' r='9.5' opacity='.6'/%3E%3C/g%3E%3Ccircle cx='16' cy='16' r='2.4' fill='%233CC8E8'/%3E%3C/svg%3E" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/static/cc/cc.css?v={{ asset_version }}" />
+    <script src="/static/vendor/chart.umd.min.js" defer></script>
+    <script>
+      window.WEBSPIDER = { apiPrefix: "{{ api_prefix }}", version: "{{ version }}" };
+    </script>
+    <script type="importmap">{{ import_map | safe }}</script>
+    <script type="module" src="/static/cc/main.js?v={{ asset_version }}"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <div class="shell" id="shell">
+      <aside class="sidebar" id="sidebar" aria-label="Primary">
+        <div class="brand">
+          <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+            <g fill="none" stroke="currentColor" stroke-width="1.3">
+              <path d="M16 3v26M3 16h26M6.8 6.8l18.4 18.4M25.2 6.8L6.8 25.2" opacity=".55" />
+              <circle cx="16" cy="16" r="4.6" />
+              <circle cx="16" cy="16" r="8.6" opacity=".7" />
+              <circle cx="16" cy="16" r="12.4" opacity=".35" />
+            </g>
+            <circle cx="16" cy="16" r="2.2" fill="currentColor" />
+          </svg>
+          <div class="brand-text">
+            <span class="brand-name">WebSpider</span>
+            <span class="brand-sub">Web crawler</span>
+          </div>
+        </div>
+
+        <nav class="nav" id="nav"></nav>
+
+        <div class="side-status" id="side-status">
+          <div class="side-status-row">
+            <span class="eyebrow">Crawler</span>
+            <span class="pill" id="side-crawler-state">idle</span>
+          </div>
+          <div class="side-status-row">
+            <span class="muted">Running jobs</span>
+            <span class="mono" id="side-running">0</span>
+          </div>
+          <div class="side-status-row">
+            <span class="muted">API</span>
+            <span class="conn" id="side-conn"><i></i><b>connecting</b></span>
+          </div>
+        </div>
+
+        <button class="nav-item nav-settings" data-route="settings" type="button">
+          <span class="nav-ico" data-icon="settings"></span><span>Settings</span>
+        </button>
+        <div class="side-version mono">v{{ version }}</div>
+      </aside>
+
+      <div class="scrim" id="scrim" hidden></div>
+
+      <div class="workspace">
+        <header class="topbar">
+          <button class="icon-btn menu-btn" id="menu-btn" type="button" aria-label="Open navigation">
+            <span data-icon="menu"></span>
+          </button>
+          <div class="top-title">
+            <h1 id="page-title">Live Explorer</h1>
+            <span class="mode-badge" id="mode-badge" hidden></span>
+          </div>
+          <div class="search" id="search">
+            <span class="search-ico" data-icon="search"></span>
+            <input
+              id="search-input"
+              type="search"
+              placeholder="Search stored pages…"
+              autocomplete="off"
+              aria-label="Search pages"
+            />
+            <kbd>/</kbd>
+            <div class="search-results" id="search-results" role="listbox" hidden></div>
+          </div>
+          <div class="top-right">
+            <button class="active-job" id="active-job" type="button" title="Focused crawl (opens its history)">
+              <span class="dot"></span><span class="mono" id="active-job-label">no crawl</span>
+            </button>
+            <span class="conn conn-top" id="top-conn" title="Crawler API"><i></i><b>—</b></span>
+            <button class="btn btn-primary" id="new-crawl-btn" type="button">
+              <span data-icon="plus"></span><span class="hide-sm">New crawl</span>
+            </button>
+          </div>
+        </header>
+
+        <main id="main" class="main" tabindex="-1"></main>
+      </div>
+    </div>
+
+    <aside class="drawer" id="inspector" aria-label="Inspector" hidden></aside>
+    <div class="toasts" id="toasts" aria-live="polite"></div>
+    <div id="modal-root"></div>
+    <div class="tooltip" id="tooltip" hidden></div>
+    <noscript><p class="noscript">WebSpider needs JavaScript enabled.</p></noscript>
+  </body>
+</html>

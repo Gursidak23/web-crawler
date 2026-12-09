@@ -9,6 +9,7 @@ authors = [{ name = "Moonshot" }]
 
 dependencies = [
     "aiohttp>=3.10",
+    "certifi>=2024.2.2",
     "selectolax>=0.3.21",
     "tldextract>=5.1",
     "w3lib>=2.1",
@@ -42,6 +43,12 @@ dev = [
     "testcontainers[postgres,redis,kafka]>=4.5",
     "ruff>=0.5",
     "mypy>=1.10",
+]
+# Live Spider Explorer (controlled headless Chromium). After installing, run
+# `playwright install chromium` unless CRAWLER_BROWSER__EXECUTABLE_PATH points
+# at an existing Chromium-based browser.
+browser = [
+    "playwright>=1.45",
 ]
 
 [build-system]

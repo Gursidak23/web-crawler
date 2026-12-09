@@ -24,6 +24,10 @@ class MemoryFrontier:
         await self._queue.put(item)
         return True
 
+    async def requeue(self, item: FrontierItem) -> None:
+        """Put an already-seen item back at the tail (used to defer a URL)."""
+        await self._queue.put(item)
+
     async def get(self) -> FrontierItem:
         return await self._queue.get()
 

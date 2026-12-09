@@ -28,9 +28,13 @@ decision.
 - **Storage**: pluggable SQL backend — an embedded **SQLite** file by default
   (zero external services) or **Postgres** for the distributed fleet — holding
   document metadata + the link graph; raw page bodies go inline or to MinIO.
-- **Web dashboard**: a built-in UI at `/` (FastAPI + Jinja2 + Tailwind +
-  Chart.js, no build step) to submit crawls and explore stats, domains, the
-  link graph, and stored documents live.
+- **WebSpider UI**: a built-in app at `/` (vanilla ES modules + Canvas +
+  Chart.js, no build step). Its home page is the **Live Spider Explorer**: type
+  any URL, and a robotic spider walks across the real rendered page to the links
+  the crawler follows (see below). Crawl History lists every crawl with its
+  outcome and pause/resume/stop; the Live Observatory charts recorded crawler
+  events. Search covers stored pages. The previous dashboard stays available
+  at `/classic`.
 - **Observability**: Prometheus metrics on `/metrics` (optionally scraped by a
   natively-run Prometheus/Grafana) — fetch rate, latency p50/p95/p99, frontier
   depth, dedup hit ratio.
@@ -150,7 +154,7 @@ export CRAWLER_FRONTIER__BACKEND=kafka
 
 uv run alembic upgrade head                                   # Postgres schema
 uv run uvicorn crawler.api.app:app --port 8010                # control plane
-uv run python -m crawler.worker --metrics-port 8001           # one per worker
+uv run python -m crawler.worker --metrics-port 8001 --worker-index 0   # one per worker, distinct index
 ```
 
 ## CLI
@@ -180,6 +184,104 @@ Mounted under `/api/v1`, with interactive OpenAPI docs at `/docs`:
 | `GET /api/v1/documents`   | Browse/search stored documents (paginated)         |
 | `GET /api/v1/documents/{id}` | A document's metadata + its outbound links      |
 | `GET /api/v1/graph`       | Most linked-to pages (by in-degree)                |
+| `GET /api/v1/crawls/{id}` | Crawl detail: event counts, live engine state      |
+| `POST /api/v1/crawls/{id}/pause` · `/resume` | Pause/resume an in-process crawl (409 otherwise) |
+| `GET /api/v1/crawls/{id}/events` | Recorded crawl events (cursor-paged by id)  |
+| `GET /api/v1/crawls/{id}/structure` | Link-tree structure: depths, hubs, orphans, duplicates |
+| `GET /api/v1/events/stream` | Server-Sent Events: live event batches (`Last-Event-ID` resumable) |
+| `GET /api/v1/live`        | Snapshot of in-process engines (workers, in-flight URLs) |
+| `GET /api/v1/analytics`   | Time-series + distributions (`window=15m\|1h\|24h\|7d` or `since`/`until`) |
+| `GET /api/v1/documents/export` | Export documents as CSV or JSON             |
+| `GET /api/v1/documents/lookup?url=` | A stored document by URL                |
+
+Crawl events are persisted in the `crawl_event` table (migration
+`0003_crawl_event`; on SQLite the schema is created automatically). They power
+the history, analytics and the live event stream. Both execution modes record the same
+page events: crawls submitted from the API/UI run in-process, and with the Kafka
+frontier the API records the crawl start and seeds while each worker records
+fetches, discovered links, re-queues (`page_retry_scheduled`) and give-ups
+(`page_dead_lettered`). Run workers with distinct `--worker-index N` values so
+their spiders get stable, non-overlapping IDs (`N*100 + slot`; `run.py` does
+this), or `--no-events` to turn recording off. A distributed crawl has no single
+end point, so it stays `running` in the UI until you stop the workers.
+
+Retries are counted separately from failures: a fetch that succeeded on a later
+attempt reports `attempts`, and a page a worker re-queued is not counted as
+failed unless it is finally dead-lettered. `GET /api/v1/crawls/{id}` includes
+`retries`, and analytics totals include `fetch_retries`, `requeued` and
+`dead_lettered`.
+
+## Live Spider Explorer
+
+The dashboard's home page (`/`, also `#/explorer?url=…`) opens a real page in
+a server-side headless Chromium. A robotic spider then walks across that rendered page to the links
+the crawler follows. The browser is optional:
+
+```bash
+pip install -e '.[browser]'      # Playwright
+playwright install chromium      # or: CRAWLER_BROWSER__EXECUTABLE_PATH=/path/to/chromium
+```
+
+How it fits together:
+
+- **The crawler does the crawling.** It discovers, queues, fetches, parses,
+  de-duplicates and stores every page, and records its usual events. The
+  Explorer creates an ordinary in-process crawl and watches it through an event
+  tap.
+- **The browser renders and measures.** Frames stream from the Chrome DevTools
+  screencast over a WebSocket. Each frame carries its scroll offset, so the
+  spider stays aligned with the page while it scrolls. A read-only script
+  measures link boxes, visibility and sticky/fixed placement. It also reads
+  fields the crawler doesn't extract (meta description, headings, images,
+  JSON-LD types); the UI labels these "rendered DOM" and doesn't store them.
+- **The spider moves in step with the browser.** The server announces each move
+  with real coordinates and waits, with a time limit, for a viewer's spider to
+  arrive before it clicks through.
+
+There are two modes:
+
+| Mode | Crawler | Browser |
+| ---- | ------- | ------- |
+| Interactive (default) | One worker. A step hook runs before each fetch. | Returns to the page that links to the URL, scrolls to the real anchor, walks to it, inspects it and follows it. The crawler then fetches and extracts that same URL. |
+| Standard | Normal concurrency. | Follows behind, showing pages the crawler has already fetched. It reports how many fetched pages it hasn't shown yet. |
+
+Any address works as a start URL:
+
+- `example.com` or `//host/path` get `https://` added; other schemes are refused.
+- The start URL's redirects are followed first (`HEAD`, each hop SSRF-checked,
+  no page body read), so `http://github.com` or a domain that moved starts the
+  crawl, and its domain scope, from where the site really is.
+- Files the browser would download (PDF, archives) show a "file, not a page"
+  card while the crawler still fetches and records them. JSON and plain text
+  render as text.
+- The Extracted data panel explains short results: near-duplicate pages,
+  non-HTML content, and sites that build their links with JavaScript (links in
+  the rendered page but none in the HTML the crawler downloaded).
+- A long robots.txt `Crawl-delay` is announced, so the wait doesn't look like a
+  hang. Browser network errors are shown in plain words.
+
+In interactive mode, a link that isn't rendered on its page (a collapsed menu
+or language list, for example) is moved to the back of the crawler's own queue
+once, so visible links are visited first. Nothing is dropped, and there is no
+second queue.
+
+Safety:
+
+- robots.txt and the crawl's domain scope apply.
+- The browser refuses every request, including sub-resources, to loopback,
+  private, link-local or other non-public addresses.
+  `CRAWLER_BROWSER__ALLOW_PRIVATE_HOSTS=true` turns this off for trusted local
+  test sites.
+- Pop-ups, dialogs, downloads and service workers are blocked, and no
+  user-supplied script ever runs in the page.
+
+Limits: `CRAWLER_BROWSER__MAX_SESSIONS` (default 2) and
+`CRAWLER_BROWSER__MAX_PAGES` (default 60).
+
+API: `POST /api/v1/explorer/sessions` · `GET /api/v1/explorer/sessions` ·
+`DELETE /api/v1/explorer/sessions/{id}` · WebSocket
+`/api/v1/explorer/sessions/{id}/ws`. Pause, resume and stop use the normal
+crawl endpoints with the session's `crawl_id`.
 
 ## Configuration
 
@@ -221,7 +323,8 @@ confirming SimHash + LSH detection end-to-end.
 
 ## Observability
 
-- Dashboard: the API serves a live web UI at http://localhost:8010/.
+- Dashboard: the API serves the WebSpider UI (Live Spider Explorer first) at http://localhost:8010/
+  (classic dashboard at `/classic`).
 - Metrics: every process serves `/metrics` (worker on `--metrics-port`, API on
   `:8010/metrics`) in Prometheus format; point a natively-run Prometheus at
   those targets (see `monitoring/prometheus.yml`) to feed Grafana if desired.

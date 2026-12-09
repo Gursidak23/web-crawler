@@ -13,8 +13,9 @@ import shutil
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.staticfiles import StaticFiles
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from starlette.responses import Response
@@ -55,7 +56,13 @@ def create_app() -> FastAPI:
         from ..storage.db import ensure_schema
 
         await ensure_schema(settings)
+        from ..local_crawl import reconcile_interrupted
+
+        await reconcile_interrupted(settings)
         yield
+        from ..browser.explorer import shutdown_manager
+
+        await shutdown_manager()
 
     app = FastAPI(
         title="Moonshot Web Crawler",
@@ -79,6 +86,10 @@ def create_app() -> FastAPI:
 
     app.include_router(crawl_router)
 
+    from .explorer_routes import router as explorer_router
+
+    app.include_router(explorer_router)
+
     from .dashboard import router as dashboard_router
 
     app.include_router(dashboard_router)
@@ -86,6 +97,16 @@ def create_app() -> FastAPI:
     # before the static mount so they're served on the very first request.
     _restore_mail_safe_assets()
     app.mount("/static", StaticFiles(directory=_HERE / "static"), name="static")
+
+    @app.middleware("http")
+    async def _revalidate_modules(request: Request, call_next: Any) -> Response:
+        # The command center is a tree of ES modules imported by relative path,
+        # which a ?v= token on the entry script can't cache-bust. Make browsers
+        # revalidate them (cheap 304s via ETag) so edits are never served stale.
+        response: Response = await call_next(request)
+        if request.url.path.startswith("/static/cc/"):
+            response.headers["Cache-Control"] = "no-cache"
+        return response
 
     return app
 

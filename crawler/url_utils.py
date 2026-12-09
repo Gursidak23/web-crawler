@@ -8,6 +8,7 @@ as distinct pages.
 
 from __future__ import annotations
 
+from functools import lru_cache
 from urllib.parse import urljoin, urlsplit
 
 import tldextract
@@ -78,6 +79,12 @@ def registered_domain(url: str) -> str:
     host = host_of(url)
     if not host:
         return ""
+    return _registered_domain_for_host(host)
+
+
+@lru_cache(maxsize=65_536)
+def _registered_domain_for_host(host: str) -> str:
+    # Hot path (called per extracted link); hosts repeat heavily within a crawl.
     extracted = _extract(host)
     return extracted.registered_domain or host
 

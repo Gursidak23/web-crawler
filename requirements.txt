@@ -1,5 +1,6 @@
 # Runtime dependencies (generated from pyproject.toml [project.dependencies])
 aiohttp>=3.10
+certifi>=2024.2.2
 selectolax>=0.3.21
 tldextract>=5.1
 w3lib>=2.1

@@ -8,10 +8,13 @@ layered on top in Phase 2 - the fetcher itself just moves bytes.
 from __future__ import annotations
 
 import asyncio
+import ssl
 import time
+from functools import lru_cache
 from types import TracebackType
 
 import aiohttp
+import certifi
 
 from .. import metrics
 from ..config import Settings, get_settings
@@ -19,6 +22,20 @@ from ..logging_setup import get_logger
 from ..models import FetchResult
 
 log = get_logger(__name__)
+
+
+@lru_cache(maxsize=1)
+def build_ssl_context() -> ssl.SSLContext:
+    """System trust store plus certifi's Mozilla bundle.
+
+    Some Python builds (notably the python.org macOS installer) ship an OpenSSL
+    whose default CA file is missing, which makes every HTTPS fetch fail with
+    CERTIFICATE_VERIFY_FAILED. Loading certifi on top keeps verification on
+    while still honouring system/corporate CAs (and SSL_CERT_FILE/SSL_CERT_DIR).
+    """
+    ctx = ssl.create_default_context()
+    ctx.load_verify_locations(cafile=certifi.where())
+    return ctx
 
 
 class Fetcher:
@@ -40,6 +57,7 @@ class Fetcher:
             connector = aiohttp.TCPConnector(
                 limit=self.settings.fetch.concurrency,
                 ttl_dns_cache=self.settings.politeness.dns_cache_ttl_seconds,
+                ssl=build_ssl_context(),
             )
             self._session = aiohttp.ClientSession(
                 timeout=timeout,
@@ -70,11 +88,14 @@ class Fetcher:
     async def fetch(self, url: str, *, headers: dict[str, str] | None = None) -> FetchResult:
         retries = self.settings.fetch.retries
         last_error: str | None = None
+        last_elapsed = 0.0
         for attempt in range(retries + 1):
             result = await self._fetch_once(url, headers=headers)
             if result.error is None:
+                result.attempts = attempt + 1
                 return result
             last_error = result.error
+            last_elapsed = result.elapsed
             if attempt < retries:
                 await asyncio.sleep(min(2**attempt * 0.25, 5.0))
         return FetchResult(
@@ -84,20 +105,28 @@ class Fetcher:
             headers={},
             body=b"",
             content_type=None,
-            elapsed=0.0,
+            elapsed=last_elapsed,
             error=last_error,
+            attempts=retries + 1,
         )
 
-    async def _fetch_once(
-        self, url: str, *, headers: dict[str, str] | None
-    ) -> FetchResult:
+    async def _fetch_once(self, url: str, *, headers: dict[str, str] | None) -> FetchResult:
         max_bytes = self.settings.fetch.max_page_bytes
         start = time.perf_counter()
         metrics.ACTIVE_FETCHES.inc()
         try:
             async with self.session.get(url, headers=headers, allow_redirects=True) as resp:
-                # Read at most max_bytes + 1 so we can detect overflow and truncate.
-                body = await resp.content.read(max_bytes + 1)
+                # Stream until EOF or the size cap. (A single ``read(n)`` returns
+                # as soon as *some* data is buffered, which silently truncated
+                # any page larger than one network chunk.)
+                chunks: list[bytes] = []
+                received = 0
+                async for chunk in resp.content.iter_chunked(64 * 1024):
+                    chunks.append(chunk)
+                    received += len(chunk)
+                    if received > max_bytes:
+                        break
+                body = b"".join(chunks)
                 if len(body) > max_bytes:
                     body = body[:max_bytes]
                 elapsed = time.perf_counter() - start

@@ -121,6 +121,25 @@ class StorageSettings(BaseModel):
     minio_secure: bool = False
 
 
+class BrowserSettings(BaseModel):
+    """Live Spider Explorer: a headless Chromium driven by Playwright.
+
+    Optional - install with ``pip install -e '.[browser]'`` (uses an installed
+    Playwright Chromium, or ``executable_path`` for any Chromium-based browser).
+    """
+
+    executable_path: str | None = None
+    viewport_width: int = 1280
+    viewport_height: int = 800
+    jpeg_quality: int = 60
+    navigation_timeout_seconds: float = 20.0
+    max_sessions: int = 2
+    max_pages: int = 60
+    # Block the browser from loading loopback/private/link-local addresses
+    # (SSRF guard). Turn on only for trusted local test sites.
+    allow_private_hosts: bool = False
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="CRAWLER_",
@@ -146,6 +165,7 @@ class Settings(BaseSettings):
     storage: StorageSettings = Field(default_factory=StorageSettings)
     resilience: ResilienceSettings = Field(default_factory=ResilienceSettings)
     recrawl: RecrawlSettings = Field(default_factory=RecrawlSettings)
+    browser: BrowserSettings = Field(default_factory=BrowserSettings)
 
 
 @lru_cache

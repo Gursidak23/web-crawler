@@ -61,10 +61,104 @@ async def test_process_message_stops_at_max_depth():
 
     async with serve_site(SITE) as base, Fetcher(settings) as fetcher:
         pipeline = Pipeline(fetcher, sink, settings)
-        await process_message(
-            pipeline, enqueue, seen, FrontierItem(url=base, depth=2), max_depth=2
-        )
+        await process_message(pipeline, enqueue, seen, FrontierItem(url=base, depth=2), max_depth=2)
 
     # At max depth we still fetch/store the page but do not enqueue children.
     assert enqueued == []
     assert len(sink.pages) == 1
+
+
+async def test_process_message_records_the_same_events_as_the_engine():
+    from crawler.events import ListEventSink
+
+    async def enqueue(item: FrontierItem) -> None:
+        return None
+
+    events = ListEventSink()
+    settings = get_settings()
+    async with serve_site(SITE) as base, Fetcher(settings) as fetcher:
+        pipeline = Pipeline(fetcher, InMemoryDocumentSink(), settings)
+        await process_message(
+            pipeline,
+            enqueue,
+            InMemoryUrlSeen(),
+            FrontierItem(url=base, depth=0, crawl_id=5),
+            max_depth=2,
+            events=events,
+            worker=301,
+        )
+
+    assert events.types()[:2] == ["page_fetch_started", "page_fetch_completed"]
+    assert all(e["crawl_id"] == 5 for e in events.events)
+    done = events.events[1]
+    assert done["http_status"] == 200 and done["worker"] == 301
+    assert done["data"]["links_total"] == 2  # the parser dedupes the repeated /b link
+    discovered = [e for e in events.events if e["type"] == "url_discovered"]
+    assert sorted(urlsplit(e["url"]).path for e in discovered) == ["/b", "/c"]
+    assert {e["parent_url"] for e in discovered} == {base}
+    assert {e["depth"] for e in discovered} == {1}
+
+
+async def test_process_message_does_not_record_items_without_a_crawl():
+    from crawler.events import ListEventSink
+
+    async def enqueue(item: FrontierItem) -> None:
+        return None
+
+    events = ListEventSink()
+    settings = get_settings()
+    async with serve_site(SITE) as base, Fetcher(settings) as fetcher:
+        pipeline = Pipeline(fetcher, InMemoryDocumentSink(), settings)
+        await process_message(
+            pipeline,
+            enqueue,
+            InMemoryUrlSeen(),
+            FrontierItem(url=base, depth=0),
+            max_depth=2,
+            events=events,
+        )
+    assert events.events == []
+
+
+async def test_worker_records_retries_and_dead_letters():
+    from crawler.config import Settings
+    from crawler.events import ListEventSink
+    from crawler.frontier.messages import FrontierMessage
+    from crawler.worker import CrawlWorker
+
+    class FakeFrontier:
+        def __init__(self) -> None:
+            self.retry: list[FrontierMessage] = []
+            self.dlq: list[FrontierMessage] = []
+
+        async def send_retry(self, message: FrontierMessage) -> None:
+            self.retry.append(message)
+
+        async def send_dlq(self, message: FrontierMessage) -> None:
+            self.dlq.append(message)
+
+    settings = Settings()
+    worker = CrawlWorker(settings, worker_index=3, record_events=False)
+    assert worker.worker_base == 300
+    events = ListEventSink()
+    worker.events = events
+    frontier = FakeFrontier()
+
+    msg = FrontierMessage(url="https://s.com/x", depth=1, crawl_id=9)
+    await worker._schedule_retry(msg, frontier, "ClientConnectorError(...)")  # type: ignore[arg-type]
+    assert len(frontier.retry) == 1
+    retry = events.events[-1]
+    assert retry["type"] == "page_retry_scheduled" and retry["crawl_id"] == 9
+    assert retry["data"]["retry"] == 1
+    assert retry["data"]["max_retries"] == settings.kafka.max_retries
+
+    msg.attempts = settings.kafka.max_retries
+    await worker._schedule_retry(msg, frontier, "timeout")  # type: ignore[arg-type]
+    assert len(frontier.dlq) == 1
+    dead = events.events[-1]
+    assert dead["type"] == "page_dead_lettered" and dead["url"] == "https://s.com/x"
+
+    # Recrawl messages (no crawl) still retry, but aren't recorded.
+    before = len(events.events)
+    await worker._schedule_retry(FrontierMessage(url="https://s.com/y", depth=0), frontier)  # type: ignore[arg-type]
+    assert len(events.events) == before

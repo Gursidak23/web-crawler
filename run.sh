@@ -22,11 +22,13 @@ VENV_DIR=".venv"
 
 # If unpacked from a mail-safe zip, JS assets ship as .txt (mail filters block
 # .js). Restore each one - the dashboard bundle plus its vendored Chart.js and
-# Tailwind - to its .js name so the web UI loads. (run.py does this too.)
+# Tailwind and the Command Center modules under static/cc - to its .js name
+# so the web UI loads.
 for txt in \
   crawler/api/static/app.txt \
   crawler/api/static/vendor/chart.umd.min.txt \
-  crawler/api/static/vendor/tailwind.txt; do
+  crawler/api/static/vendor/tailwind.txt \
+  $(find crawler/api/static/cc -name '*.txt' 2>/dev/null); do
   js="${txt%.txt}.js"
   if [ -f "$txt" ] && [ ! -f "$js" ]; then
     cp "$txt" "$js"

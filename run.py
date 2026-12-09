@@ -143,7 +143,8 @@ def _run_distributed(args: argparse.Namespace) -> int:
     ]
     for i in range(args.workers):
         commands.append(
-            [sys.executable, "-m", "crawler.worker", "--metrics-port", str(8001 + i)]
+            [sys.executable, "-m", "crawler.worker", "--metrics-port", str(8001 + i),
+             "--worker-index", str(i)]
         )
 
     procs = [subprocess.Popen(cmd, env=env) for cmd in commands]

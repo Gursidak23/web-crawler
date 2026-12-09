@@ -32,6 +32,8 @@ class FetchResult:
     content_type: str | None
     elapsed: float
     error: str | None = None
+    # Requests made for this URL, including retries after transport errors.
+    attempts: int = 1
 
     @property
     def ok(self) -> bool:
@@ -90,3 +92,9 @@ class ProcessResult:
     skipped: str | None = None
     links: list[Link] = field(default_factory=list)
     record: PageRecord | None = None
+    # Fetch telemetry surfaced for the live event stream (None when no request
+    # was made, e.g. robots-blocked or circuit-open skips).
+    http_status: int | None = None
+    fetch_ms: float | None = None
+    error: str | None = None
+    attempts: int = 1

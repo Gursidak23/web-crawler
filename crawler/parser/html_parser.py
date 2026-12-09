@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from urllib.parse import urljoin
 
-from selectolax.parser import HTMLParser
+from selectolax.parser import HTMLParser  # type: ignore[attr-defined,unused-ignore]
 
 from ..models import Link, ParsedPage
 from ..url_utils import normalize_url

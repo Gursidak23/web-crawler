@@ -45,7 +45,10 @@ class FetchSettings(BaseModel):
     connect_timeout_seconds: float = 5.0
     retries: int = 2
     max_page_bytes: int = 5_000_000
-    user_agent: str = "MoonshotCrawler/0.1 (+https://github.com/moonshot/web-crawler)"
+    user_agent: str = "MoonshotCrawler/0.1 (+https://github.com/Gursidak23/web-crawler)"
+    # Refuse to connect to loopback/private/link-local/metadata addresses (SSRF
+    # guard; covers redirects and DNS answers). Enable only for trusted local sites.
+    allow_private_hosts: bool = False
 
 
 class PolitenessSettings(BaseModel):
@@ -121,6 +124,17 @@ class StorageSettings(BaseModel):
     minio_secure: bool = False
 
 
+class AuthSettings(BaseModel):
+    """HTTP Basic auth for the API, dashboard and WebSockets.
+
+    Off when no password is set (local development). Set
+    ``CRAWLER_AUTH__PASSWORD`` for any deployment reachable from the internet.
+    """
+
+    username: str = "admin"
+    password: str | None = None
+
+
 class BrowserSettings(BaseModel):
     """Live Spider Explorer: a headless Chromium driven by Playwright.
 
@@ -156,6 +170,7 @@ class Settings(BaseSettings):
     postgres: PostgresSettings = Field(default_factory=PostgresSettings)
     redis: RedisSettings = Field(default_factory=RedisSettings)
     kafka: KafkaSettings = Field(default_factory=KafkaSettings)
+    auth: AuthSettings = Field(default_factory=AuthSettings)
     fetch: FetchSettings = Field(default_factory=FetchSettings)
     politeness: PolitenessSettings = Field(default_factory=PolitenessSettings)
     crawl: CrawlSettings = Field(default_factory=CrawlSettings)

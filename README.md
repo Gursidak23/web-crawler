@@ -289,6 +289,20 @@ All settings use the `CRAWLER_` prefix with `__` for nesting (see
 [`crawler/config.py`](crawler/config.py) and [`.env.example`](.env.example)),
 e.g. `CRAWLER_FETCH__CONCURRENCY=200`, `CRAWLER_FRONTIER__BACKEND=kafka`.
 
+## Security (public deployments)
+
+- **Authentication.** Set `CRAWLER_AUTH__PASSWORD` (and optionally
+  `CRAWLER_AUTH__USERNAME`, default `admin`) to require HTTP Basic auth on the
+  dashboard, every API route and the explorer WebSocket. `/health` stays open for
+  platform health checks. `run.py` refuses to listen on anything but loopback
+  while no password is set. Serve over HTTPS: Basic credentials are only encoded.
+- **SSRF guard.** The fetcher refuses to connect to loopback, private, link-local
+  (including cloud metadata at `169.254.169.254`) and other non-public addresses.
+  The check runs on the resolved address of every connection, so it also covers
+  redirects and DNS rebinding. To crawl a trusted local test site such as
+  `python -m http.server`, set `CRAWLER_FETCH__ALLOW_PRIVATE_HOSTS=true`.
+  The browser explorer has the same guard (`CRAWLER_BROWSER__ALLOW_PRIVATE_HOSTS`).
+
 ## Testing
 
 ```bash

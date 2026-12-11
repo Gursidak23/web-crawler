@@ -74,6 +74,15 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
+    if settings.auth.password:
+        from .auth import BasicAuthMiddleware
+
+        app.add_middleware(
+            BasicAuthMiddleware,
+            username=settings.auth.username,
+            password=settings.auth.password,
+        )
+
     @app.get("/health", tags=["ops"])
     async def health() -> dict[str, str]:
         return {"status": "ok", "version": __version__}

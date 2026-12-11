@@ -26,7 +26,7 @@ _LOCAL_SCHEMES = {"data", "blob", "about"}
 _NETWORK_SCHEMES = {"http", "https", "ws", "wss"}
 
 
-def _non_public(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+def non_public_address(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
         ip = ip.ipv4_mapped
     return not ip.is_global or ip.is_multicast
@@ -76,6 +76,6 @@ class HostGuard:
                 return None
             ips = {ipaddress.ip_address(str(info[4][0]).split("%", 1)[0]) for info in infos}
         for ip in ips:
-            if _non_public(ip):
+            if non_public_address(ip):
                 return f"{host} resolves to a non-public address ({ip})"
         return None

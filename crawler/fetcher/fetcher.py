@@ -8,20 +8,50 @@ layered on top in Phase 2 - the fetcher itself just moves bytes.
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import ssl
 import time
+from collections.abc import Sequence
 from functools import lru_cache
 from types import TracebackType
 
 import aiohttp
 import certifi
+from aiohttp.abc import ResolveResult
+from aiohttp.tracing import Trace
 
 from .. import metrics
+from ..browser.guard import non_public_address
 from ..config import Settings, get_settings
 from ..logging_setup import get_logger
 from ..models import FetchResult
 
 log = get_logger(__name__)
+
+
+class BlockedAddressError(aiohttp.ClientConnectionError):
+    """Raised instead of connecting to a non-public address."""
+
+
+class PublicOnlyConnector(aiohttp.TCPConnector):
+    """A connector that refuses loopback, private, link-local and similar targets.
+
+    The check runs on the addresses aiohttp is about to connect to, after DNS
+    resolution, so it also covers IP-literal URLs, every redirect hop, and
+    hostnames that resolve (or re-resolve) to an internal address.
+    """
+
+    async def _resolve_host(
+        self, host: str, port: int, traces: Sequence[Trace] | None = None
+    ) -> list[ResolveResult]:
+        results = await super()._resolve_host(host, port, traces=traces)
+        for result in results:
+            ip = ipaddress.ip_address(str(result["host"]).split("%", 1)[0])
+            if non_public_address(ip):
+                raise BlockedAddressError(
+                    f"refusing to connect to {host}: non-public address {ip}"
+                )
+        return results
 
 
 @lru_cache(maxsize=1)
@@ -54,7 +84,12 @@ class Fetcher:
                 total=self.settings.fetch.timeout_seconds,
                 connect=self.settings.fetch.connect_timeout_seconds,
             )
-            connector = aiohttp.TCPConnector(
+            connector_cls = (
+                aiohttp.TCPConnector
+                if self.settings.fetch.allow_private_hosts
+                else PublicOnlyConnector
+            )
+            connector = connector_cls(
                 limit=self.settings.fetch.concurrency,
                 ttl_dns_cache=self.settings.politeness.dns_cache_ttl_seconds,
                 ssl=build_ssl_context(),

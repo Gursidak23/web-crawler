@@ -26,6 +26,7 @@ import sys
 
 import uvicorn
 
+from crawler.api.auth import ensure_safe_bind
 from crawler.config import get_settings
 from crawler.logging_setup import configure_logging, get_logger
 
@@ -211,6 +212,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
+    ensure_safe_bind(args.host, get_settings())
     if args.distributed:
         return _run_distributed(args)
     with contextlib.suppress(KeyboardInterrupt):
